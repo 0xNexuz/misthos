@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1b1a17"/>
+  <rect x="34" y="10" width="20" height="26" fill="#2f43ff"/>
+  <circle cx="30" cy="34" r="19" fill="#fbf8f1"/>
+  <circle cx="30" cy="34" r="15.5" fill="none" stroke="#1b1a17" stroke-width="1" stroke-dasharray="1 2.6"/>
+  <text x="30" y="43" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="27" fill="#1b1a17">μ</text>
+</svg>

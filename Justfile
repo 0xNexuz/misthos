@@ -34,7 +34,7 @@ test-integration:
     @just -f devnet/Justfile test
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain
+build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
@@ -47,8 +47,21 @@ clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean
     just -f devnet/Justfile clean
+    just -f frontend/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# --- Frontend (Vite + React) ---
+# The Misthos web app at http://localhost:5173, against the network in .env
+# (preprod) with the provider key in off-chain/.env.local, or against a local
+# devnet while one is running (`just -f devnet/Justfile dev`).
+frontend: build-on-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · serving · http://localhost:5173{{NORMAL}}'
+    @just -f frontend/Justfile dev
+
+build-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · type-checking · Vite + React{{NORMAL}}'
+    @just -f frontend/Justfile build
 
 # --- Misthos (payroll streams) ---
 # Thin forwards to off-chain/Justfile so everything runs from the project root.

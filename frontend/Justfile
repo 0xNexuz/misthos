@@ -1,0 +1,31 @@
+# Frontend component (Vite + React) — the Misthos web app
+# Part of misthos
+#
+# A thin UI over the off-chain library (../off-chain/src/misthos.ts), so the
+# page and the command line build the same transactions. It reads the project's
+# usual configuration and nothing else:
+#   ../.env                     CARDANO_NETWORK; INDEXER_URL while a devnet runs
+#   ../off-chain/.env.local     DEMETER_API_KEY or BLOCKFROST_PROJECT_ID
+#   ../off-chain/treasury.json  the deployed treasury, when one exists
+# The mnemonic in .env.local is never read here: on a public network the page
+# signs with a browser wallet extension, on a devnet with built-in test wallets.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Embed the compiled validators (../blueprint/plutus.json) for the browser.
+_blueprint:
+    @cd ../off-chain && node scripts/bundle-blueprint.mjs
+
+# Type-check the app against the off-chain library.
+build: _install _blueprint
+    @npx tsc --noEmit
+
+test: build
+
+# Serve the app at http://localhost:5173.
+dev: _install _blueprint
+    @npx vite --port 5173 --strictPort
+
+clean:
+    @rm -rf node_modules dist

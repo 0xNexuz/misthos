@@ -168,7 +168,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const run = await treasury.runPayroll(
       [{ beneficiary: toAlice, lovelace: 100n * ADA, durationMs: 20_000 }],
       both,
-      { recoveryDelayMs: 60_000 },
+      { recoveryDelayMs: 60_000, ttlMs: 30_000 },
     );
     await send(run.built, [admin.address, walletAddress, vestingAddress], [admin.wallet, memberB.wallet]);
     expect((await treasury.fetch()).lovelace).toBe(fundedState.lovelace - 100n * ADA);

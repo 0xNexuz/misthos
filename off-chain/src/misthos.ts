@@ -556,6 +556,22 @@ export class Treasury {
     return utxo;
   }
 
+  /** The treasury's signers: who must sign a payroll run, and how many of them. */
+  async fetchSignersConfig(): Promise<{ members: string[]; threshold: number }> {
+    const utxo = await this.fetchSigners();
+    if (utxo.output.plutusData === undefined) throw new Error("The signers UTxO has no datum");
+    // SettingsDatum { current: WalletConfig { members, threshold }, .. }
+    const datum = deserializeDatum<PlutusJson>(utxo.output.plutusData);
+    const [members, threshold] = datum.fields?.[0]?.fields ?? [];
+    if (members?.list === undefined || threshold?.int === undefined) {
+      throw new Error("The signers UTxO does not hold a WalletConfig");
+    }
+    return {
+      members: members.list.map((m) => m.bytes ?? ""),
+      threshold: Number(threshold.int),
+    };
+  }
+
   /** Build the UNSIGNED transaction that adds `lovelace` to the treasury. Anyone may fund it. */
   async deposit(lovelace: bigint): Promise<BuiltTx> {
     const { utxo, datum } = await this.fetch();
@@ -574,16 +590,18 @@ export class Treasury {
    * the transaction's validity ends and accruing over its `durationMs`.
    * `signers` are the member key hashes that will sign (at least the
    * threshold); sign with `built.sign({ signers: [walletA, walletB] })`.
+   * `ttlMs` shortens the validity window (default 3 minutes) where blocks are
+   * fast, such as a local devnet.
    */
   async runPayroll(
     requests: StreamRequest[],
     signers: string[],
-    options: { now?: number; recoveryDelayMs?: number } = {},
+    options: { now?: number; recoveryDelayMs?: number; ttlMs?: number } = {},
   ): Promise<{ built: BuiltTx; streams: VestingDatum[] }> {
     const { utxo, datum, config } = await this.fetch();
     const settingsUtxo = await this.fetchSigners();
     const now = options.now ?? (await chainNow(this.input.provider));
-    const validUntil = slotStart(this.builder, now + PAYROLL_TTL_MS);
+    const validUntil = slotStart(this.builder, now + (options.ttlMs ?? PAYROLL_TTL_MS));
     const recoveryDelay = options.recoveryDelayMs ?? DEFAULT_RECOVERY_DELAY_MS;
 
     const streams: VestingDatum[] = requests.map((request) => ({
