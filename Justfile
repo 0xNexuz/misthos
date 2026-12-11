@@ -49,3 +49,31 @@ clean:
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# --- Misthos (payroll streams) ---
+# Thin forwards to off-chain/Justfile so everything runs from the project root.
+# A <payee> is a bech32 address or a 56-hex payment key hash.
+
+# Open a treasury whose roster is <payees> (comma-separated).
+open payees max_ada="1000" max_days="31":
+    @just -f off-chain/Justfile open {{payees}} {{max_ada}} {{max_days}}
+
+# Balance, payroll policy, and every script address and hash.
+status:
+    @just -f off-chain/Justfile status
+
+# Add <ada> to the treasury.
+deposit ada:
+    @just -f off-chain/Justfile deposit {{ada}}
+
+# Open a salary stream: <ada> to <payee>, accruing over <minutes>.
+pay payee ada minutes:
+    @just -f off-chain/Justfile pay {{payee}} {{ada}} {{minutes}}
+
+# List open streams (default: this wallet's).
+streams payee="":
+    @just -f off-chain/Justfile streams {{payee}}
+
+# Claim what has accrued on this wallet's streams.
+claim:
+    @just -f off-chain/Justfile claim

@@ -38,7 +38,8 @@ export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost-project"; projectId: string };
 
 export type GiftCardEnv = {
   network: Network;
@@ -83,12 +84,23 @@ export function loadEnv(
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else {
+    // A public network, through either Blockfrost-compatible provider:
+    // Demeter (DEMETER_API_KEY) or blockfrost.io (BLOCKFROST_PROJECT_ID).
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
-    provider = {
-      kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
-    };
+    const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
+    if (apiKey) {
+      provider = {
+        kind: "blockfrost",
+        url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
+      };
+    } else {
+      if (!projectId) {
+        missing.push(
+          "DEMETER_API_KEY or BLOCKFROST_PROJECT_ID (or start a local devnet: INDEXER_URL)",
+        );
+      }
+      provider = { kind: "blockfrost-project", projectId };
+    }
   }
 
   // A signing wallet is needed in both modes.
@@ -114,6 +126,8 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
+  // A blockfrost.io project id carries its network in its prefix.
+  if (config.kind === "blockfrost-project") return new BlockfrostProvider(config.projectId);
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);
 }

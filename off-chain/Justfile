@@ -56,5 +56,36 @@ create token lovelace: _install
 redeem txhash: _install
     npx tsx src/cli.ts redeem {{txhash}}
 
+# --- Misthos: payroll streams for a team treasury -------------------------
+# Same connection rules as above: a local devnet when INDEXER_URL is in
+# ../.env, else Demeter (DEMETER_API_KEY + MNEMONIC in .env.local).
+# A <payee> is a bech32 address or a 56-hex payment key hash.
+
+# Open a treasury whose roster is <payees> (comma-separated). The wallet in
+# MNEMONIC becomes admin and the single signer. Saves treasury.json.
+open payees max_ada="1000" max_days="31": _install
+    npx tsx src/misthos-cli.ts open {{payees}} {{max_ada}} {{max_days}}
+
+# Balance, payroll policy, and every script address and hash.
+status: _install
+    npx tsx src/misthos-cli.ts status
+
+# Add <ada> to the treasury.
+deposit ada: _install
+    npx tsx src/misthos-cli.ts deposit {{ada}}
+
+# Open a salary stream: <ada> to <payee>, accruing over <minutes>.
+pay payee ada minutes: _install
+    npx tsx src/misthos-cli.ts pay {{payee}} {{ada}} {{minutes}}
+
+# List open streams (default: this wallet's).
+streams payee="": _install
+    npx tsx src/misthos-cli.ts streams {{payee}}
+
+# Claim what has accrued on this wallet's streams.
+claim: _install
+    npx tsx src/misthos-cli.ts claim
+
+
 clean:
     @rm -rf node_modules dist
