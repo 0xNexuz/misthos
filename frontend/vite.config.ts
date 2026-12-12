@@ -23,13 +23,18 @@ export default defineConfig(({ mode }) => {
   const indexerUrl = (shared.INDEXER_URL ?? "").trim();
   const adminUrl = (shared.YACI_ADMIN_URL ?? "http://localhost:10000").trim();
   const treasuryFile = resolve(offChain, "treasury.json");
+  const hosted = Boolean(process.env.VERCEL) || process.env.MISTHOS_PROVIDER_PROXY === "1";
 
   const config = {
     network: (env.CARDANO_NETWORK ?? "preprod").trim(),
     // A local devnet is reached through the dev server (see `proxy` below).
     devnet: indexerUrl !== "",
-    demeterApiKey: (env.DEMETER_API_KEY ?? "").trim(),
-    blockfrostProjectId: (env.BLOCKFROST_PROJECT_ID ?? "").trim(),
+    // Hosted builds (Vercel) reach the provider through the server-side proxy
+    // in api/bf.js, so the key never ships in the page. Local builds read it
+    // from ../off-chain/.env.local and call the provider directly.
+    providerProxy: hosted ? "/api/bf" : "",
+    demeterApiKey: hosted ? "" : (env.DEMETER_API_KEY ?? "").trim(),
+    blockfrostProjectId: hosted ? "" : (env.BLOCKFROST_PROJECT_ID ?? "").trim(),
     treasury: existsSync(treasuryFile)
       ? JSON.parse(readFileSync(treasuryFile, "utf-8"))
       : null,
@@ -76,7 +81,11 @@ export default defineConfig(({ mode }) => {
           }
         : undefined,
     },
-    build: { target: "esnext" },
+    build: {
+      target: "esnext",
+      // Load CommonJS dependencies in Node's order (some of Mesh's have import cycles).
+      commonjsOptions: { strictRequires: true, transformMixedEsModules: true },
+    },
     optimizeDeps: { esbuildOptions: { target: "esnext" } },
   };
 });

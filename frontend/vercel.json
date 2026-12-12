@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm install --no-fund --no-audit",
+  "buildCommand": "mkdir -p ../blueprint && cp ../on-chain/plutus.json ../blueprint/plutus.json && node ../off-chain/scripts/bundle-blueprint.mjs && vite build",
+  "outputDirectory": "dist",
+  "rewrites": [{ "source": "/api/bf/:path*", "destination": "/api/bf?path=:path*" }]
+}

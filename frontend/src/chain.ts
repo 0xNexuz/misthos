@@ -19,6 +19,7 @@ import { paymentKeyHash, type TreasuryDeployment } from "@misthos";
 type InjectedConfig = {
   network: string;
   devnet: boolean;
+  providerProxy: string;
   demeterApiKey: string;
   blockfrostProjectId: string;
   treasury: TreasuryDeployment | null;
@@ -31,7 +32,9 @@ export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 /** Why the UI cannot reach a chain, or null when it can. */
 export function providerProblem(): string | null {
-  if (config.devnet || config.demeterApiKey || config.blockfrostProjectId) return null;
+  if (config.devnet || config.providerProxy || config.demeterApiKey || config.blockfrostProjectId) {
+    return null;
+  }
   return (
     "No provider is configured. Set DEMETER_API_KEY or BLOCKFROST_PROJECT_ID in " +
     "off-chain/.env.local, or start a local devnet with `just -f devnet/Justfile dev`, " +
@@ -44,6 +47,10 @@ export function createProvider(): ChainProvider {
     // Through the dev server's proxy, so the browser needs no CORS allowance.
     const base = window.location.origin;
     return new YaciProvider(`${base}/devnet-indexer/`, `${base}/devnet-admin`);
+  }
+  if (config.providerProxy) {
+    // The hosted app: the key stays on the server (api/bf.js).
+    return new BlockfrostProvider(`${window.location.origin}${config.providerProxy}`);
   }
   if (config.demeterApiKey) {
     return new BlockfrostProvider(
