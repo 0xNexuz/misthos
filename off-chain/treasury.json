@@ -1,0 +1,11 @@
+{
+  "settingsSeed": {
+    "txHash": "aff59726831d60736c87ed3c13077be4879609ed6cd6c9dd2c056f14d40901f8",
+    "outputIndex": 0
+  },
+  "adminKeyHash": "a05c252887e10eaf86280b8edb579e01178842960a861ad8d5ba00e1",
+  "walletSeed": {
+    "txHash": "231c7708fa2a287ae029c80048709459d5be62730d85eb24f5d745678011ec6a",
+    "outputIndex": 1
+  }
+}

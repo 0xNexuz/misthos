@@ -102,7 +102,35 @@ A `<payee>` is a bech32 address or a 56-hex payment key hash.
 ## Preprod deployment
 
 <!-- PREPROD-START -->
-Not deployed yet. This section will list the script addresses and policy IDs.
+Deployed on **preprod** on 12 December 2026. Every value below can be checked on
+[preprod.cardanoscan.io](https://preprod.cardanoscan.io).
+
+| Part | What | Value |
+| --- | --- | --- |
+| Treasury (smart wallet) | script address | `addr_test1wzlaerfau2a09x0dym5a65zkx838ndjrqllxw9yp59xlpfgm0dty3` |
+| Treasury (smart wallet) | policy ID | `bfdc8d3de2baf299ed26e9dd505631e279b64307fe671481a14df0a5` |
+| Signers (settings) | script address | `addr_test1wz33t328vnpes8sp3ljyh93pp4stw3eyfc4mq0t45mvwm2qps0x3p` |
+| Signers (settings) | policy ID | `a315c54764c3981e018fe44b96210d60b747244e2bb03d75a6d8eda8` |
+| Payroll rule (`payroll_spender`, withdraw-0) | script hash | `121c65d27ff4c543770d7130c55992c89290d92ace78ba31c3efa68d` |
+| Payroll rule (`payroll_spender`, withdraw-0) | reward address | `stake_test17qfpcewj0l6v2smhp4cnp32ejtyf9yxe9t883w33c0h6drgdxvl68` |
+| Streams (vesting) | script address | `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq` |
+| Streams (vesting) | script hash | `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` |
+
+The treasury is 1-of-1 (one signer), with a cap of 1,000 ada per stream and stream
+lengths from 1 minute to 31 days. Its seeds are in `off-chain/treasury.json`, so the
+CLI and the frontend in this repo point at this deployment.
+
+### Transactions on preprod
+
+One full cycle, run with the CLI in this repo:
+
+| Step | Command | Transaction |
+| --- | --- | --- |
+| Launch the signers | `just open` | [`231c7708…ec6a`](https://preprod.cardanoscan.io/transaction/231c7708fa2a287ae029c80048709459d5be62730d85eb24f5d745678011ec6a) |
+| Open the treasury with the payroll rule | `just open` | [`45aeeb97…49da`](https://preprod.cardanoscan.io/transaction/45aeeb97b3ebe16707afc7ef6d3c8703cda116a060ec8f54cb07953ae20149da) |
+| Deposit 100 ada | `just deposit 100` | [`94e79e7d…facb`](https://preprod.cardanoscan.io/transaction/94e79e7df34b311a543f139aad6b46f338e75dcf0837991278f0cd6f5dc1facb) |
+| Payroll run: 20 ada streamed over 10 minutes | `just pay <payee> 20 10` | [`d713bcf8…d532`](https://preprod.cardanoscan.io/transaction/d713bcf8ebf3803a5edc96b624a6cbae8e0f29ae45392f82586d85864a43d532) |
+| Contributor claims 9.366666 ada part-way through | `just claim` | [`f8007d2a…cdbe`](https://preprod.cardanoscan.io/transaction/f8007d2af073417ac9590be1c6013b2d1fb3d3b56e0b23f6b6caa7fbaa2acdbe) |
 <!-- PREPROD-END -->
 
 Misthos scripts are parameterised per treasury (each treasury has its own one-shot seed), so the addresses above are those of the reference treasury in `off-chain/treasury.json`. `just status` prints them for any treasury.
