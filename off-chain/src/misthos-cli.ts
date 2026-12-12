@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { serializeRewardAddress } from "@meshsdk/core";
 
 import {
+  DEFAULT_CLAIM_WINDOW_MS,
   hasPayrollBlueprint,
   launchSigners,
   type MisthosInput,
@@ -135,6 +136,7 @@ async function open(payees: string, maxAda?: string, maxDays?: string): Promise<
     maxPerStream: parseAda(maxAda ?? "1000", "maxAda"),
     minDuration: MINUTE,
     maxDuration: Math.round(Number(maxDays ?? "31") * DAY),
+    claimWindow: DEFAULT_CLAIM_WINDOW_MS,
   };
 
   console.log("Launching the signers (1-of-1: this wallet) ...");
@@ -162,6 +164,7 @@ async function status(): Promise<void> {
   console.log(
     `Stream length:  ${config.minDuration / MINUTE} min to ${config.maxDuration / DAY} days`,
   );
+  console.log(`Claim window:   ${config.claimWindow / DAY} days after a stream ends`);
   console.log("Roster:");
   for (const payee of config.roster) console.log(`  ${payee.kind} ${payee.hash}`);
 }

@@ -1,5 +1,6 @@
 import { type NetworkInput } from "@meshsdk/core";
 import {
+  DEFAULT_CLAIM_WINDOW_MS,
   hasPayrollBlueprint,
   launchSigners,
   openTreasury,
@@ -29,6 +30,7 @@ import {
   formatAda,
   formatDuration,
   installedWallets,
+  isDemoDeployment,
   loadDeployment,
   parseAda,
   providerProblem,
@@ -61,6 +63,8 @@ export function App() {
   const [streams, setStreams] = useState<Stream[]>([]);
   const [now, setNow] = useState<number>(Date.now());
   const [tab, setTab] = useState<Tab>("treasury");
+  // Showing the "open a treasury" form although a treasury is already loaded.
+  const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -196,11 +200,14 @@ export function App() {
               Pay accrues every second. Contributors claim whenever they like.
             </p>
           </div>
-          <p className="hero-cta">Connect a wallet above to open a treasury, run payroll, or claim.</p>
+          <p className="hero-cta">
+            Connect a wallet above to see the live demo treasury, or open your own and run payroll.
+          </p>
         </section>
-      ) : !deployment ? (
+      ) : !deployment || opening ? (
         <OpenTreasury
           connected={connected}
+          onCancel={deployment ? () => setOpening(false) : undefined}
           disabled={busy !== null || !network}
           onOpen={(roster, policy) =>
             act("Opening the treasury (two transactions)", async () => {
@@ -220,6 +227,8 @@ export function App() {
               await send(provider!, opened.built, [connected.address, scripts.walletAddress]);
               saveDeployment(opened.deployment);
               setDeployment(opened.deployment);
+              setOpening(false);
+              setTab("treasury");
               return "Treasury opened.";
             })
           }
@@ -246,6 +255,39 @@ export function App() {
           <div className="band" aria-hidden="true">
             <Artwork compact />
           </div>
+          {!config.devnet && (
+            <div className="which">
+              {isDemoDeployment(deployment) ? (
+                <>
+                  <span>
+                    <strong>Demo treasury.</strong> This is the project's own treasury on{" "}
+                    {config.network}
+                    {isSigner ? "." : ": you can look around and deposit, but only its signer can run payroll."}
+                  </span>
+                  <button className="ghost" disabled={busy !== null} onClick={() => setOpening(true)}>
+                    Open your own treasury
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <strong>Your treasury.</strong> Opened from this browser and remembered here.
+                  </span>
+                  <button
+                    className="ghost"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      forgetDeployment();
+                      setView(null);
+                      setDeployment(loadDeployment());
+                    }}
+                  >
+                    Back to the demo treasury
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <nav className="tabs">
             <button className={tab === "treasury" ? "on" : ""} onClick={() => setTab("treasury")}>
               Treasury
@@ -534,9 +576,11 @@ function WalletBar(props: {
 function OpenTreasury(props: {
   connected: Connected;
   disabled: boolean;
+  onCancel?: () => void;
   onOpen: (roster: PayrollConfig["roster"], config: Omit<PayrollConfig, "roster">) => void;
 }) {
-  const [roster, setRoster] = useState("");
+  // Your own address first, so you can pay yourself and try the whole flow.
+  const [roster, setRoster] = useState(props.connected.address);
   const [cap, setCap] = useState("1000");
   const [maxDays, setMaxDays] = useState("31");
   const [error, setError] = useState<string | null>(null);
@@ -565,6 +609,7 @@ function OpenTreasury(props: {
         maxPerStream,
         minDuration: UNITS.minutes,
         maxDuration: Math.round(days * UNITS.days),
+        claimWindow: DEFAULT_CLAIM_WINDOW_MS,
       },
     );
   };
@@ -574,9 +619,20 @@ function OpenTreasury(props: {
       <span className="eyebrow">( New treasury )</span>
       <h2>Open a treasury</h2>
       <p className="muted">
-        You become its admin and signer. Funds you deposit can then leave only as salary streams
-        to the contributors you list here.
+        You become its owner (admin) and its signer. As signer you can move funds only as salary
+        streams to the contributors listed here, within the cap. Your own address is on the
+        roster so you can pay yourself and try the whole flow.
       </p>
+      {!config.devnet && (
+        <p className="muted">
+          Takes two transactions; have at least 20 test ada in the wallet. Need test ada? Use
+          the{" "}
+          <a href="https://docs.cardano.org/cardano-testnets/tools/faucet" target="_blank" rel="noreferrer">
+            Cardano testnet faucet
+          </a>{" "}
+          and pick {config.network}.
+        </p>
+      )}
       <label>
         Roster: one contributor address per line
         <textarea
@@ -597,9 +653,16 @@ function OpenTreasury(props: {
         </label>
       </div>
       {error && <p className="field-error">{error}</p>}
-      <button disabled={props.disabled} onClick={submit}>
-        Open treasury
-      </button>
+      <div className="row actions">
+        <button disabled={props.disabled} onClick={submit}>
+          Open treasury
+        </button>
+        {props.onCancel && (
+          <button className="ghost" disabled={props.disabled} onClick={props.onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -642,7 +705,10 @@ function TreasuryPanel(props: {
             Deposit
           </button>
         </div>
-        <p className="muted">Anyone can fund the treasury. Only payroll can take funds out.</p>
+        <p className="muted">
+          Anyone can fund the treasury. Its signers can move funds out only as salary streams
+          under the policy below. The owner (admin) can change the policy or close the treasury.
+        </p>
       </section>
 
       <section className="card">
@@ -655,6 +721,8 @@ function TreasuryPanel(props: {
           <dd>
             {formatDuration(view.config.minDuration)} to {formatDuration(view.config.maxDuration)}
           </dd>
+          <dt>Claim window</dt>
+          <dd>{formatDuration(view.config.claimWindow)} after a stream ends</dd>
           <dt>Signatures needed</dt>
           <dd>
             {view.threshold} of {view.members.length}

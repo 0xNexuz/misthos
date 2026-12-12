@@ -10,6 +10,27 @@
 
 const SAFE_PATH = /^[A-Za-z0-9_\-./:]+$/;
 
+// Only what the app needs: chain reads, and submitting or evaluating a
+// transaction. Everything else is refused, so the deployment's key cannot be
+// used as a general-purpose provider.
+const READ_PREFIXES = [
+  "blocks/",
+  "addresses/",
+  "txs/",
+  "epochs/",
+  "accounts/",
+  "scripts/",
+  "assets/",
+  "genesis",
+  "network",
+];
+const WRITE_PATHS = ["tx/submit", "utils/txs/evaluate", "utils/txs/evaluate/utxos"];
+
+function allowed(method, path) {
+  if (method === "POST") return WRITE_PATHS.includes(path);
+  return READ_PREFIXES.some((prefix) => path === prefix || path.startsWith(prefix));
+}
+
 function upstream() {
   const network = (process.env.CARDANO_NETWORK || "preprod").trim();
   const demeter = (process.env.DEMETER_API_KEY || "").trim();
@@ -55,6 +76,9 @@ async function handle(request) {
   path = path.replace(/^\/+/, "");
   if (!path || !SAFE_PATH.test(path) || path.includes("..")) {
     return json(400, { status_code: 400, error: "Bad Request", message: "Invalid path." });
+  }
+  if (!allowed(request.method, path)) {
+    return json(403, { status_code: 403, error: "Forbidden", message: "This path is not proxied." });
   }
   url.searchParams.delete("path");
   const query = url.searchParams.toString();

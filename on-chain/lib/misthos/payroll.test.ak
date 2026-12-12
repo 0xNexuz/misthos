@@ -3,7 +3,8 @@
 
 use aiken/interval.{Interval}
 use cardano/address.{
-  Credential, Script, VerificationKey, from_script, from_verification_key,
+  Address, Credential, Inline, Script, VerificationKey, from_script,
+  from_verification_key,
 }
 use cardano/assets.{Assets}
 use cardano/transaction.{
@@ -60,6 +61,7 @@ fn config() -> PayrollConfig {
     max_per_stream: 500 * ada,
     min_duration: day,
     max_duration: 31 * day,
+    claim_window: 7 * day,
   }
 }
 
@@ -359,6 +361,86 @@ test fail_recovery_not_after_end() fail {
   )
 }
 
+test fail_recovery_inside_the_claim_window() fail {
+  // One millisecond short of the window leaves the contributor less time
+  // than the policy promises.
+  let datum = VestingDatum {
+    ..datum_for(alice, 100 * ada),
+    recovery_time: deadline + 30 * day + 7 * day - 1,
+  }
+  check(
+    run(
+      1_000 * ada,
+      900 * ada,
+      [stream_with(datum, assets.from_lovelace(100 * ada))],
+      4 * ada,
+    ),
+  )
+}
+
+test recovery_exactly_at_the_claim_window_passes() {
+  let datum = VestingDatum {
+    ..datum_for(alice, 100 * ada),
+    recovery_time: deadline + 30 * day + 7 * day,
+  }
+  check(
+    run(
+      1_000 * ada,
+      900 * ada,
+      [stream_with(datum, assets.from_lovelace(100 * ada))],
+      4 * ada,
+    ),
+  )
+}
+
+test fail_stream_starting_far_in_the_future() fail {
+  // A valid length, but it starts ten years out: funds locked for a decade.
+  let datum = VestingDatum {
+    ..datum_for(alice, 100 * ada),
+    start_time: deadline + 3_650 * day,
+    end_time: deadline + 3_680 * day,
+    recovery_time: deadline + 3_700 * day,
+  }
+  check(
+    run(
+      1_000 * ada,
+      900 * ada,
+      [stream_with(datum, assets.from_lovelace(100 * ada))],
+      4 * ada,
+    ),
+  )
+}
+
+test stream_starting_within_one_maximum_length_passes() {
+  let datum = VestingDatum {
+    ..datum_for(alice, 100 * ada),
+    start_time: deadline + 31 * day,
+    end_time: deadline + 61 * day,
+    recovery_time: deadline + 70 * day,
+  }
+  check(
+    run(
+      1_000 * ada,
+      900 * ada,
+      [stream_with(datum, assets.from_lovelace(100 * ada))],
+      4 * ada,
+    ),
+  )
+}
+
+test fail_stream_with_a_staking_credential() fail {
+  // The payer's own stake key on locked pay would earn the payer its rewards.
+  let staked =
+    Output {
+      ..stream(alice, 100 * ada),
+      address: Address {
+        payment_credential: Script(vesting_hash),
+        stake_credential: Some(Inline(VerificationKey(payer))),
+      },
+    }
+  check(run(1_000 * ada, 900 * ada, [staked], 4 * ada))
+}
+
 test fail_stream_with_datum_hash() fail {
   let s = Output {
     ..stream(alice, 100 * ada),
@@ -487,6 +569,15 @@ test config_rejects_zero_cap() {
 
 test config_rejects_min_above_max() {
   !config_valid(as_data(PayrollConfig { ..config(), min_duration: 32 * day }))
+}
+
+test config_rejects_zero_min_duration() {
+  // A zero-length stream can never be claimed or cancelled.
+  !config_valid(as_data(PayrollConfig { ..config(), min_duration: 0 }))
+}
+
+test config_rejects_zero_claim_window() {
+  !config_valid(as_data(PayrollConfig { ..config(), claim_window: 0 }))
 }
 
 test fail_config_of_the_wrong_shape() fail {

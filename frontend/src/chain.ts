@@ -227,26 +227,57 @@ export async function send(
 
 const deploymentKey = () => `misthos.treasury.${config.devnet ? "devnet" : config.network}`;
 
-/** The treasury to show: the repository's treasury.json, else one opened in this browser. */
-export function loadDeployment(): TreasuryDeployment | null {
-  if (config.treasury && !config.devnet) return config.treasury;
-  const saved = localStorage.getItem(deploymentKey());
-  if (saved) {
-    try {
-      return JSON.parse(saved) as TreasuryDeployment;
-    } catch {
-      localStorage.removeItem(deploymentKey());
-    }
-  }
+/** The project's own deployed treasury (../off-chain/treasury.json), if any. */
+export function demoDeployment(): TreasuryDeployment | null {
   return config.devnet ? null : config.treasury;
 }
 
+/** A treasury this visitor opened in this browser, if any. */
+export function ownDeployment(): TreasuryDeployment | null {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(deploymentKey());
+  } catch {
+    return null;
+  }
+  if (!saved) return null;
+  try {
+    return JSON.parse(saved) as TreasuryDeployment;
+  } catch {
+    forgetDeployment();
+    return null;
+  }
+}
+
+/** The treasury to show: one opened in this browser, else the project's demo treasury. */
+export function loadDeployment(): TreasuryDeployment | null {
+  return ownDeployment() ?? demoDeployment();
+}
+
+export function isDemoDeployment(deployment: TreasuryDeployment | null): boolean {
+  const demo = demoDeployment();
+  return (
+    !!demo &&
+    !!deployment &&
+    demo.walletSeed.txHash === deployment.walletSeed.txHash &&
+    demo.walletSeed.outputIndex === deployment.walletSeed.outputIndex
+  );
+}
+
 export function saveDeployment(deployment: TreasuryDeployment): void {
-  localStorage.setItem(deploymentKey(), JSON.stringify(deployment));
+  try {
+    localStorage.setItem(deploymentKey(), JSON.stringify(deployment));
+  } catch {
+    // Storage unavailable: the treasury stays open for this visit only.
+  }
 }
 
 export function forgetDeployment(): void {
-  localStorage.removeItem(deploymentKey());
+  try {
+    localStorage.removeItem(deploymentKey());
+  } catch {
+    // Nothing stored.
+  }
 }
 
 // ------------------------------------------------------------------ display
@@ -282,9 +313,25 @@ export function formatDuration(ms: number): string {
 }
 
 export function errorText(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
+  let message = err instanceof Error ? err.message : String(err);
+  // Provider errors arrive as JSON: { data: { status_code, message }, status }.
+  if (message.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(message) as {
+        status?: number;
+        data?: { status_code?: number; message?: string };
+      };
+      const status = parsed.data?.status_code ?? parsed.status;
+      if (status === 404) return "Not found on chain yet. It may still be confirming: try again in a moment.";
+      if (status === 429 || status === 402) return "The chain provider is rate-limiting requests. Wait a minute and try again.";
+      if (status && status >= 500) return "The chain provider is unavailable right now. Try again shortly.";
+      if (parsed.data?.message) message = parsed.data.message;
+    } catch {
+      // Not JSON after all: fall through with the raw text.
+    }
+  }
   if (/withdrawal: script evaluation failed/.test(message)) {
-    return "Rejected by the payroll rule: every payout must be a stream to a roster member, within the cap and the allowed length.";
+    return "Rejected by the payroll rule: every payout must be a stream to a roster member, within the cap, the allowed length and the claim window.";
   }
   if (/spend: script evaluation failed/.test(message)) {
     return "Rejected by the treasury: this wallet is not one of its signers, or more signatures are required.";

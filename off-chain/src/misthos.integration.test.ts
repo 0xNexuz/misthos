@@ -124,6 +124,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
       maxPerStream: 500n * ADA,
       minDuration: 10_000,
       maxDuration: 600_000,
+      claimWindow: 60_000,
     };
     const opened = await openTreasury({ ...asAdmin, signers: launch.signers, config });
     const treasury = new Treasury({ ...asAdmin, deployment: opened.deployment });
@@ -164,11 +165,20 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
       ),
     ).rejects.toThrow(/spend: script evaluation failed/);
 
+    //    (e) unclaimed pay recoverable before the claim window has passed
+    await expect(
+      treasury.runPayroll(
+        [{ beneficiary: toAlice, lovelace: 100n * ADA, durationMs: 20_000 }],
+        both,
+        { recoveryDelayMs: 1_000 },
+      ),
+    ).rejects.toThrow(/withdrawal: script evaluation failed/);
+
     // 5. An honest payroll run: 100 ADA to alice over 20 s, signed by both.
     const run = await treasury.runPayroll(
       [{ beneficiary: toAlice, lovelace: 100n * ADA, durationMs: 20_000 }],
       both,
-      { recoveryDelayMs: 60_000, ttlMs: 30_000 },
+      { ttlMs: 30_000 },
     );
     await send(run.built, [admin.address, walletAddress, vestingAddress], [admin.wallet, memberB.wallet]);
     expect((await treasury.fetch()).lovelace).toBe(fundedState.lovelace - 100n * ADA);

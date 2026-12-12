@@ -9,11 +9,18 @@
 //// malformed lock can strand funds for good). This rule checks every lock a
 //// payroll run creates, so a signing quorum cannot pay someone off the roster,
 //// overpay, back-date a stream, or lock funds under a schedule that can never
-//// be claimed.
+//// be claimed. It also keeps a stream from starting far in the future, keeps
+//// a contributor's claim window open for a set time after a stream ends, and
+//// refuses a staking credential on locked pay.
 ////
 //// The script's own `Data` in the wallet datum is a [`PayrollConfig`]. The
 //// wallet admin rewrites it with `UpdatePermissions` (hire, leave, change the
 //// cap); a `Spend` must carry it forward unchanged.
+////
+//// Trust model: this rule binds the wallet's **signers** (whoever runs
+//// payroll). The wallet's **admin** is the owner: under the library's design
+//// it can change the permissions or `Close` the wallet, so it is not bound by
+//// this rule.
 
 use aiken/collection/list
 use aiken/crypto.{ScriptHash}
@@ -39,12 +46,17 @@ pub type PayrollConfig {
   /// The shortest a stream may run (`end_time - start_time`).
   min_duration: Int,
   /// The longest a stream may run. A stream cannot be cancelled early, so this
-  /// bounds what a departed contributor can still collect.
+  /// bounds what a departed contributor can still collect. A stream must
+  /// also start within this long of the payroll run that creates it.
   max_duration: Int,
+  /// How long after a stream ends its beneficiary can still claim before
+  /// `recovery` may take what is left (`recovery_time - end_time` at least).
+  claim_window: Int,
 }
 
 /// Whether `data` is a usable [`PayrollConfig`]: a non-empty roster without
-/// duplicates, a positive cap, and `0 < min_duration <= max_duration`.
+/// duplicates, a positive cap, `0 < min_duration <= max_duration` and a
+/// positive claim window.
 ///
 /// > [!WARNING]
 /// > `data` that is not shaped like a `PayrollConfig` **fails the
@@ -57,21 +69,28 @@ pub fn config_valid(data: Data) -> Bool {
     config.max_per_stream > 0,
     config.min_duration > 0,
     config.min_duration <= config.max_duration,
+    config.claim_window > 0,
   }
 }
 
 /// Whether one output is a well-formed salary stream under `config`, created
 /// no later than `deadline` (the transaction's validity upper bound).
 ///
+/// - it sits at the vesting script with **no staking credential**, so nobody
+///   collects staking rewards on locked pay;
 /// - it carries an **inline** `VestingDatum` and no reference script;
 /// - it holds **only** ada, and exactly the amount the schedule protects, so
 ///   nothing rides along unprotected;
 /// - the amount is positive and within `max_per_stream`;
 /// - the beneficiary is on the roster and the locker is `config.recovery`;
-/// - `deadline <= start_time < end_time < recovery_time`: the stream starts no
-///   earlier than this transaction can land (no back-dating into an instant
-///   payout) and can always be claimed and, later, recovered;
-/// - its duration is within `[min_duration, max_duration]`.
+/// - `deadline <= start_time <= deadline + max_duration`: the stream starts
+///   no earlier than this transaction can land (no back-dating into an instant
+///   payout) and no later than one maximum stream length after it (no locking
+///   funds for years);
+/// - its duration is within `[min_duration, max_duration]`, so it can always
+///   be claimed;
+/// - `recovery_time >= end_time + claim_window`: unclaimed pay cannot be
+///   recovered until the beneficiary has had the full claim window.
 pub fn stream_valid(
   output: Output,
   config: PayrollConfig,
@@ -83,6 +102,7 @@ pub fn stream_valid(
       let amount = assets.lovelace_of(output.value)
       let duration = datum.end_time - datum.start_time
       and {
+        output.address.stake_credential == None,
         output.reference_script == None,
         assets.without_lovelace(output.value) == assets.zero,
         datum.vesting == [
@@ -97,7 +117,8 @@ pub fn stream_valid(
         list.has(config.roster, datum.beneficiary),
         datum.locker == config.recovery,
         datum.start_time >= deadline,
-        datum.end_time < datum.recovery_time,
+        datum.start_time <= deadline + config.max_duration,
+        datum.recovery_time >= datum.end_time + config.claim_window,
         duration >= config.min_duration,
         duration <= config.max_duration,
       }

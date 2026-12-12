@@ -75,8 +75,12 @@ export const TREASURY_TOKEN_NAME = "4d495354484f53";
 /** How long a payroll transaction stays valid; streams start when it ends. */
 export const PAYROLL_TTL_MS = 180_000;
 
-/** Default gap between a stream's end and when unclaimed pay can be recovered. */
-export const DEFAULT_RECOVERY_DELAY_MS = 30 * 86_400_000;
+/**
+ * Default claim window of a new treasury: how long after a stream ends its
+ * beneficiary can still claim before unclaimed pay may be recovered. The
+ * payroll rule enforces the treasury's own value on-chain.
+ */
+export const DEFAULT_CLAIM_WINDOW_MS = 30 * 86_400_000;
 
 const ADA_LOVELACE = 1_000_000n;
 
@@ -98,11 +102,13 @@ export type PayrollConfig = {
   maxPerStream: bigint;
   /** The shortest a stream may run. */
   minDuration: number;
-  /** The longest a stream may run. */
+  /** The longest a stream may run, and the furthest ahead one may start. */
   maxDuration: number;
+  /** How long after a stream ends before unclaimed pay may be recovered. */
+  claimWindow: number;
 };
 
-/** `PayrollConfig` as Plutus data: `Constr 0 [roster, recovery, max, min, max]`. */
+/** `PayrollConfig` as Plutus data: `Constr 0 [roster, recovery, cap, min, max, window]`. */
 export function payrollConfigToData(config: PayrollConfig): Data {
   return mConStr0([
     config.roster.map(credentialToData),
@@ -110,6 +116,7 @@ export function payrollConfigToData(config: PayrollConfig): Data {
     config.maxPerStream,
     config.minDuration,
     config.maxDuration,
+    config.claimWindow,
   ]);
 }
 
@@ -129,6 +136,9 @@ export function assertPayrollConfig(config: PayrollConfig): void {
   }
   if (!(config.minDuration > 0 && config.minDuration <= config.maxDuration)) {
     throw new Error("Invalid payroll config: need 0 < minDuration <= maxDuration");
+  }
+  if (!(config.claimWindow > 0)) {
+    throw new Error("Invalid payroll config: claimWindow must be positive");
   }
 }
 
@@ -151,8 +161,8 @@ function decodeCredential(value: PlutusJson | undefined): Credential {
 }
 
 function decodePayrollConfig(value: PlutusJson | undefined): PayrollConfig {
-  const [roster, recovery, max, minDuration, maxDuration] = value?.fields ?? [];
-  if (roster?.list === undefined || max?.int === undefined) {
+  const [roster, recovery, max, minDuration, maxDuration, claimWindow] = value?.fields ?? [];
+  if (roster?.list === undefined || max?.int === undefined || claimWindow?.int === undefined) {
     throw new Error("The treasury datum does not hold a PayrollConfig");
   }
   return {
@@ -161,6 +171,7 @@ function decodePayrollConfig(value: PlutusJson | undefined): PayrollConfig {
     maxPerStream: BigInt(max.int),
     minDuration: Number(minDuration?.int),
     maxDuration: Number(maxDuration?.int),
+    claimWindow: Number(claimWindow.int),
   };
 }
 
@@ -602,7 +613,9 @@ export class Treasury {
     const settingsUtxo = await this.fetchSigners();
     const now = options.now ?? (await chainNow(this.input.provider));
     const validUntil = slotStart(this.builder, now + (options.ttlMs ?? PAYROLL_TTL_MS));
-    const recoveryDelay = options.recoveryDelayMs ?? DEFAULT_RECOVERY_DELAY_MS;
+    // Unclaimed pay becomes recoverable one claim window after a stream ends.
+    // The rule rejects anything shorter; `recoveryDelayMs` may only lengthen it.
+    const recoveryDelay = options.recoveryDelayMs ?? config.claimWindow;
 
     const streams: VestingDatum[] = requests.map((request) => ({
       beneficiary: request.beneficiary,

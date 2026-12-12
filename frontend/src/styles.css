@@ -326,6 +326,36 @@ p {
   transform: translate(-2px, -2px);
 }
 
+/* ------------------------------------------------- which treasury is shown */
+
+.which {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px dashed var(--ink);
+  border-radius: 6px;
+  background: var(--busy-bg);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.which span {
+  flex: 1 1 260px;
+}
+
+.which button {
+  flex: none;
+  background: var(--card);
+}
+
+.row.actions {
+  align-items: center;
+}
+
 /* ----------------------------------------------------------------- wallet */
 
 .wallet {
