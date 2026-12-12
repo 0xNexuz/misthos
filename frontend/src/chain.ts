@@ -94,12 +94,21 @@ export type Connected = {
 
 type Cip30Entry = { name?: string; icon?: string; enable: () => Promise<unknown> };
 
-/** Browser wallet extensions that expose CIP-30. */
-export function installedWallets(): { id: string; name: string }[] {
+/** Browser wallet extensions that expose CIP-30, one entry per wallet. */
+export function installedWallets(): { id: string; name: string; icon?: string }[] {
   const cardano = (window as unknown as { cardano?: Record<string, Cip30Entry> }).cardano ?? {};
+  const seen = new Set<string>();
   return Object.entries(cardano)
     .filter(([, entry]) => typeof entry?.enable === "function" && typeof entry.name === "string")
-    .map(([id, entry]) => ({ id, name: entry.name ?? id }));
+    .map(([id, entry]) => ({ id, name: entry.name ?? id, icon: entry.icon }))
+    // Some extensions register themselves under two keys.
+    .filter((w) => {
+      const key = w.name.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function connectExtension(id: string): Promise<Connected> {

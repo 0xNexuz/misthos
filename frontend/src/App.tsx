@@ -9,7 +9,7 @@ import {
   Treasury,
   type TreasuryDeployment,
 } from "@misthos";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Artwork, Mark } from "./Artwork";
 
@@ -23,7 +23,6 @@ import {
   connectExtension,
   createProvider,
   DEVNET_ROLES,
-  type DevnetRole,
   devnetTopup,
   errorText,
   forgetDeployment,
@@ -344,6 +343,53 @@ function Shell(props: { right?: React.ReactNode; children: React.ReactNode }) {
   );
 }
 
+/** A button that opens a small menu below it; closes on outside click or Escape. */
+function Menu(props: {
+  label: ReactNode;
+  className?: string;
+  disabled?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="menu" ref={ref}>
+      <button
+        className={props.className}
+        disabled={props.disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {props.label}
+        <span className="caret" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="menu-list" role="menu">
+          {props.children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WalletBar(props: {
   provider: ChainProvider;
   connected: Connected | null;
@@ -354,65 +400,133 @@ function WalletBar(props: {
   onTopup: () => void;
   onError: (text: string) => void;
 }) {
-  const [role, setRole] = useState<DevnetRole>("Admin");
+  const [connecting, setConnecting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const wallets = useMemo(() => installedWallets(), []);
 
   const connect = async (make: () => Promise<Connected>) => {
+    setConnecting(true);
     try {
       props.onConnect(await make());
     } catch (err) {
-      props.onError(errorText(err));
+      const text = errorText(err);
+      props.onError(
+        /during enable|declin|refus|cancel/i.test(text)
+          ? `The wallet did not connect. Approve the request in the wallet and check it is set to ${config.network}.`
+          : text,
+      );
+    } finally {
+      setConnecting(false);
     }
   };
 
   if (props.connected) {
+    const { label, address } = props.connected;
     return (
       <div className="wallet">
-        <div>
-          <strong>{props.connected.label}</strong>
-          <span className="muted" title={props.connected.address}>
-            {short(props.connected.address, 12, 6)}
-          </span>
-          <span>{props.walletAda === null ? "…" : `${formatAda(props.walletAda)} ada`}</span>
-        </div>
-        {config.devnet && (
-          <button className="ghost" disabled={props.busy} onClick={props.onTopup}>
-            Get test ada
-          </button>
-        )}
-        <button className="ghost" disabled={props.busy} onClick={props.onDisconnect}>
-          Switch
-        </button>
-      </div>
-    );
-  }
-
-  if (config.devnet) {
-    return (
-      <div className="wallet">
-        <select value={role} onChange={(e) => setRole(e.target.value as DevnetRole)}>
-          {DEVNET_ROLES.map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </select>
-        <button onClick={() => connect(() => connectDevnetWallet(props.provider, role))}>
-          Use devnet wallet
-        </button>
+        <Menu
+          className="ghost account"
+          label={
+            <>
+              <span className="dot" aria-hidden="true" />
+              <span className="mono">{short(address, 9, 4)}</span>
+              <span className="muted">
+                {props.walletAda === null ? "…" : `${formatAda(props.walletAda)} ada`}
+              </span>
+            </>
+          }
+        >
+          {(close) => (
+            <>
+              <div className="menu-note">
+                <strong>{label}</strong>
+                <span className="mono" title={address}>
+                  {short(address, 16, 8)}
+                </span>
+              </div>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(address).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  });
+                }}
+              >
+                {copied ? "Copied" : "Copy address"}
+              </button>
+              {config.devnet && (
+                <button
+                  role="menuitem"
+                  disabled={props.busy}
+                  onClick={() => {
+                    close();
+                    props.onTopup();
+                  }}
+                >
+                  Get test ada
+                </button>
+              )}
+              <button
+                role="menuitem"
+                className="danger"
+                disabled={props.busy}
+                onClick={() => {
+                  close();
+                  props.onDisconnect();
+                }}
+              >
+                Disconnect
+              </button>
+            </>
+          )}
+        </Menu>
       </div>
     );
   }
 
   return (
     <div className="wallet">
-      {wallets.length === 0 ? (
-        <span className="muted">Install a Cardano wallet extension (Lace, Eternl) to connect.</span>
-      ) : (
-        wallets.map((w) => (
-          <button key={w.id} onClick={() => connect(() => connectExtension(w.id))}>
-            Connect {w.name}
-          </button>
-        ))
-      )}
+      <Menu label={connecting ? "Connecting…" : "Connect wallet"} disabled={connecting}>
+        {(close) =>
+          config.devnet ? (
+            <>
+              <div className="menu-note">Devnet test wallets</div>
+              {DEVNET_ROLES.map((role) => (
+                <button
+                  key={role}
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    void connect(() => connectDevnetWallet(props.provider, role));
+                  }}
+                >
+                  {role}
+                </button>
+              ))}
+            </>
+          ) : wallets.length === 0 ? (
+            <div className="menu-note">
+              No wallet extension found. Install Lace or Eternl, set it to {config.network}, and
+              reload this page.
+            </div>
+          ) : (
+            wallets.map((w) => (
+              <button
+                key={w.id}
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  void connect(() => connectExtension(w.id));
+                }}
+              >
+                {w.icon ? <img src={w.icon} alt="" /> : <span className="noicon" />}
+                {w.name}
+              </button>
+            ))
+          )
+        }
+      </Menu>
     </div>
   );
 }
